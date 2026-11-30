@@ -13,6 +13,10 @@ const chatMessageSchema = new mongoose.Schema(
       required: true,
     },
     text: { type: String, required: true, trim: true, maxlength: 2000 },
+    replyTo: { type: mongoose.Schema.Types.ObjectId, ref: "ChatMessage", default: null },
+    forwarded: { type: Boolean, default: false },
+    pinned: { type: Boolean, default: false },
+    editedAt: { type: Date },
   },
   { timestamps: true },
 );

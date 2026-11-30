@@ -215,7 +215,8 @@ router.get("/rooms/:id/messages", async (req, res) => {
     const messages = await ChatMessage.find({ room: room._id })
       .sort({ createdAt: 1 })
       .limit(200)
-      .populate("author", "username");
+      .populate("author", "username")
+      .populate({ path: "replyTo", select: "text author", populate: { path: "author", select: "username" } });
     res.json(messages);
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -230,14 +231,116 @@ router.post("/rooms/:id/messages", async (req, res) => {
     if (!room || !canAccess(room, req.user.userId)) {
       return res.status(404).json({ message: "Room not found" });
     }
+    let replyTo = null;
+    if (req.body.replyTo) {
+      const target = await ChatMessage.findOne({ _id: req.body.replyTo, room: room._id }).select("_id");
+      if (!target) return res.status(404).json({ message: "That message is gone" });
+      replyTo = target._id;
+    }
     const message = await ChatMessage.create({
       room: room._id,
       author: req.user.userId,
       text,
+      replyTo,
     });
     room.updatedAt = new Date();
     await room.save();
-    res.status(201).json(await message.populate("author", "username"));
+    res.status(201).json(
+      await message.populate([
+        { path: "author", select: "username" },
+        { path: "replyTo", select: "text author", populate: { path: "author", select: "username" } },
+      ]),
+    );
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+async function ownMessage(req, res) {
+  const room = await ChatRoom.findById(req.params.id);
+  if (!room || !canAccess(room, req.user.userId)) {
+    res.status(404).json({ message: "Room not found" });
+    return null;
+  }
+  const message = await ChatMessage.findOne({ _id: req.params.messageId, room: room._id });
+  if (!message) {
+    res.status(404).json({ message: "Message not found" });
+    return null;
+  }
+  return { room, message };
+}
+
+router.patch("/rooms/:id/messages/:messageId", async (req, res) => {
+  try {
+    const found = await ownMessage(req, res);
+    if (!found) return;
+    if (String(found.message.author) !== String(req.user.userId)) {
+      return res.status(403).json({ message: "You can only edit your own messages" });
+    }
+    const text = String(req.body.text || "").trim();
+    if (!text) return res.status(400).json({ message: "Write a message" });
+    found.message.text = text;
+    found.message.editedAt = new Date();
+    await found.message.save();
+    res.json(
+      await found.message.populate([
+        { path: "author", select: "username" },
+        { path: "replyTo", select: "text author", populate: { path: "author", select: "username" } },
+      ]),
+    );
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+router.delete("/rooms/:id/messages/:messageId", async (req, res) => {
+  try {
+    const found = await ownMessage(req, res);
+    if (!found) return;
+    if (String(found.message.author) !== String(req.user.userId)) {
+      return res.status(403).json({ message: "You can only delete your own messages" });
+    }
+    await found.message.deleteOne();
+    res.json({ message: "Message deleted" });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+router.post("/rooms/:id/messages/:messageId/pin", async (req, res) => {
+  try {
+    const found = await ownMessage(req, res);
+    if (!found) return;
+    found.message.pinned = !found.message.pinned;
+    await found.message.save();
+    res.json(
+      await found.message.populate([
+        { path: "author", select: "username" },
+        { path: "replyTo", select: "text author", populate: { path: "author", select: "username" } },
+      ]),
+    );
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+router.post("/rooms/:id/messages/:messageId/forward", async (req, res) => {
+  try {
+    const found = await ownMessage(req, res);
+    if (!found) return;
+    const destination = await ChatRoom.findById(req.body.roomId);
+    if (!destination || !canAccess(destination, req.user.userId)) {
+      return res.status(404).json({ message: "Pick a room you are in" });
+    }
+    const copy = await ChatMessage.create({
+      room: destination._id,
+      author: req.user.userId,
+      text: found.message.text,
+      forwarded: true,
+    });
+    destination.updatedAt = new Date();
+    await destination.save();
+    res.status(201).json(await copy.populate("author", "username"));
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
