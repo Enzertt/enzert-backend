@@ -1,6 +1,7 @@
 import express from "express";
 import multer from "multer";
 import cloudinary from "../config/cloudinary.js";
+import { requireAdmin } from "../middleware/auth.js";
 
 const router = express.Router();
 
@@ -10,7 +11,7 @@ const upload = multer({
   storage,
 });
 
-router.post("/audio", upload.single("audio"), async (req, res) => {
+router.post("/audio", requireAdmin, upload.single("audio"), async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({
@@ -43,7 +44,7 @@ router.post("/audio", upload.single("audio"), async (req, res) => {
   }
 });
 
-router.post("/image", upload.single("image"), async (req, res) => {
+router.post("/image", requireAdmin, upload.single("image"), async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({

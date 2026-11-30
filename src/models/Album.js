@@ -43,6 +43,24 @@ const albumSchema = new mongoose.Schema(
       default: "",
     },
 
+    region: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+
+    era: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+
+    instrument: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+
     coverImage: {
       type: String,
       required: true,

@@ -1,9 +1,24 @@
+import crypto from "crypto";
 import express from 'express';
 import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
 import auth from '../middleware/auth.js';
 
 const router = express.Router();
+
+function adminEmails() {
+  return (process.env.ADMIN_EMAILS || "")
+    .split(",")
+    .map((email) => email.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+async function applyAdminRole(user) {
+  if (adminEmails().includes(user.email) && user.role !== "admin") {
+    user.role = "admin";
+    await user.save();
+  }
+}
 
 // Generate JWT Token
 const generateToken = (userId) => {
@@ -38,6 +53,7 @@ router.post('/register', async (req, res) => {
       email,
       password,
       username,
+      role: adminEmails().includes(email.toLowerCase()) ? "admin" : "user",
     });
 
     await user.save();
@@ -87,6 +103,8 @@ router.post('/login', async (req, res) => {
       return res.status(401).json({ message: 'Invalid email or password' });
     }
 
+    await applyAdminRole(user);
+
     // Generate token
     const token = generateToken(user._id);
 
@@ -128,6 +146,84 @@ router.get('/me', auth, async (req, res) => {
   } catch (error) {
     console.error('Get user error:', error);
     res.status(500).json({ message: 'Server error', error: error.message });
+  }
+});
+
+// @route   POST /api/auth/forgot-password
+// @desc    Create a one-hour password reset link
+// @access  Public
+router.post('/forgot-password', async (req, res) => {
+  try {
+    const email = String(req.body.email || "").trim().toLowerCase();
+
+    if (!email) {
+      return res.status(400).json({ message: "Please provide an email" });
+    }
+
+    const generic = {
+      message: "If that email is registered, a reset link is ready.",
+    };
+    const user = await User.findOne({ email });
+
+    if (!user) {
+      return res.json(generic);
+    }
+
+    const token = crypto.randomBytes(32).toString("hex");
+    user.resetPasswordToken = crypto.createHash("sha256").update(token).digest("hex");
+    user.resetPasswordExpires = new Date(Date.now() + 60 * 60 * 1000);
+    await user.save();
+
+    if (process.env.NODE_ENV !== "production") {
+      return res.json({
+        ...generic,
+        resetUrl: `/reset-password?token=${token}`,
+      });
+    }
+
+    res.json({
+      message:
+        "If that email is registered, a reset link has been created. Email delivery is not configured yet.",
+    });
+  } catch (error) {
+    console.error("Forgot password error:", error);
+    res.status(500).json({ message: "Server error", error: error.message });
+  }
+});
+
+// @route   POST /api/auth/reset-password
+// @desc    Set a new password from a reset token
+// @access  Public
+router.post('/reset-password', async (req, res) => {
+  try {
+    const token = String(req.body.token || "");
+    const password = String(req.body.password || "");
+
+    if (!token || password.length < 6) {
+      return res.status(400).json({
+        message: "Provide a reset token and a password of at least 6 characters",
+      });
+    }
+
+    const hashed = crypto.createHash("sha256").update(token).digest("hex");
+    const user = await User.findOne({
+      resetPasswordToken: hashed,
+      resetPasswordExpires: { $gt: new Date() },
+    });
+
+    if (!user) {
+      return res.status(400).json({ message: "Reset link is invalid or expired" });
+    }
+
+    user.password = password;
+    user.resetPasswordToken = undefined;
+    user.resetPasswordExpires = undefined;
+    await user.save();
+
+    res.json({ message: "Password updated. You can log in now." });
+  } catch (error) {
+    console.error("Reset password error:", error);
+    res.status(500).json({ message: "Server error", error: error.message });
   }
 });
 

@@ -40,6 +40,13 @@ const contributionSchema = new mongoose.Schema(
       enum: ["pending", "approved", "rejected"],
       default: "pending",
     },
+    publishedId: {
+      type: mongoose.Schema.Types.ObjectId,
+    },
+    publishedModel: {
+      type: String,
+      enum: ["Album", "Story"],
+    },
   },
   { timestamps: true },
 );

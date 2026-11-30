@@ -6,6 +6,9 @@ import albumRoutes from "./routes/albumRoutes.js";
 import uploadRoutes from "./routes/uploadRoutes.js";
 import authRoutes from "./routes/authRoutes.js";
 import contributionRoutes from "./routes/contributionRoutes.js";
+import storyRoutes from "./routes/storyRoutes.js";
+import artistRoutes from "./routes/artistRoutes.js";
+import subscribeRoutes from "./routes/subscribeRoutes.js";
 dotenv.config();
 
 // Validate required environment variables
@@ -22,6 +25,9 @@ app.use(cors());
 app.use(express.json());
 app.use("/api/auth", authRoutes);
 app.use("/api/contributions", contributionRoutes);
+app.use("/api/stories", storyRoutes);
+app.use("/api/artists", artistRoutes);
+app.use("/api/subscribe", subscribeRoutes);
 app.use("/api/albums", albumRoutes);
 app.get("/", (req, res) => {
   res.send("Enzert API Running");

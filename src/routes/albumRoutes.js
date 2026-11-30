@@ -1,7 +1,7 @@
 import express from "express";
 import Album from "../models/Album.js";
 import RecentPlay from "../models/RecentPlay.js";
-import auth, { optionalAuth } from "../middleware/auth.js";
+import auth, { optionalAuth, requireAdmin } from "../middleware/auth.js";
 
 import cloudinary from "../config/cloudinary.js";
 
@@ -51,11 +51,16 @@ router.get("/search", async (req, res) => {
       return res.json([]);
     }
 
+    const pattern = { $regex: query, $options: "i" };
     const albums = await Album.find({
       $or: [
-        { title: { $regex: query, $options: "i" } },
-        { artist: { $regex: query, $options: "i" } },
-        { genre: { $regex: query, $options: "i" } },
+        { title: pattern },
+        { artist: pattern },
+        { genre: pattern },
+        { region: pattern },
+        { era: pattern },
+        { instrument: pattern },
+        { description: pattern },
       ],
     }).limit(20);
 
@@ -135,7 +140,7 @@ router.get("/:id", async (req, res) => {
   }
 });
 
-router.post("/", async (req, res) => {
+router.post("/", requireAdmin, async (req, res) => {
   try {
     const album = await Album.create(req.body);
 
@@ -147,7 +152,7 @@ router.post("/", async (req, res) => {
   }
 });
 
-router.put("/:id", async (req, res) => {
+router.put("/:id", requireAdmin, async (req, res) => {
   try {
     const album = await Album.findByIdAndUpdate(req.params.id, req.body, {
       new: true,
@@ -167,7 +172,7 @@ router.put("/:id", async (req, res) => {
   }
 });
 
-router.delete("/:id", async (req, res) => {
+router.delete("/:id", requireAdmin, async (req, res) => {
   try {
     const album = await Album.findByIdAndDelete(req.params.id);
 
