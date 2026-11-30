@@ -31,6 +31,16 @@ const contributionSchema = new mongoose.Schema(
       type: String,
       default: "",
     },
+    coverUrl: {
+      type: String,
+      default: "",
+    },
+    tracks: [
+      {
+        title: { type: String, trim: true, default: "" },
+        audioUrl: { type: String, default: "" },
+      },
+    ],
     userId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",

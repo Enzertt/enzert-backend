@@ -14,6 +14,20 @@ const upload = multer({
   limits: { fileSize: 50 * 1024 * 1024 },
 });
 
+function uploadToCloudinary(file) {
+  return new Promise((resolve, reject) => {
+    cloudinary.uploader
+      .upload_stream(
+        { resource_type: "auto", folder: "enzert/contributions" },
+        (error, uploadResult) => {
+          if (error || !uploadResult) reject(error || new Error("Upload failed"));
+          else resolve(uploadResult.secure_url);
+        },
+      )
+      .end(file.buffer);
+  });
+}
+
 router.get("/mine", auth, async (req, res) => {
   try {
     const contributions = await Contribution.find({ userId: req.user.userId }).sort({
@@ -117,22 +131,23 @@ router.patch("/:id", requireAdmin, async (req, res) => {
 
     const fileUrl = contribution.fileUrl || "";
     const isImage = /\.(jpg|jpeg|png|webp|gif)(\?|$)/i.test(fileUrl);
+    const savedTracks = (contribution.tracks || []).filter((track) => track.audioUrl);
     const album = await Album.create({
       title: contribution.title,
       artist: contribution.artistOrigin,
       genre: contribution.scaleQenet,
       description: contribution.historicalContext,
-      coverImage: isImage ? fileUrl : DEFAULT_COVER,
+      coverImage: contribution.coverUrl || (isImage ? fileUrl : DEFAULT_COVER),
       tracks:
-        fileUrl && !isImage
-          ? [
-              {
-                title: contribution.title,
-                duration: "",
-                audioUrl: fileUrl,
-              },
-            ]
-          : [],
+        savedTracks.length > 0
+          ? savedTracks.map((track) => ({
+              title: track.title || contribution.title,
+              duration: "",
+              audioUrl: track.audioUrl,
+            }))
+          : fileUrl && !isImage
+            ? [{ title: contribution.title, duration: "", audioUrl: fileUrl }]
+            : [],
     });
 
     contribution.status = "approved";
@@ -147,7 +162,16 @@ router.patch("/:id", requireAdmin, async (req, res) => {
   }
 });
 
-router.post("/", optionalAuth, upload.single("file"), async (req, res) => {
+router.post(
+  "/",
+  optionalAuth,
+  upload.fields([
+    { name: "file", maxCount: 1 },
+    { name: "audio", maxCount: 1 },
+    { name: "cover", maxCount: 1 },
+    { name: "tracks", maxCount: 20 },
+  ]),
+  async (req, res) => {
   try {
     const {
       submissionType,
@@ -164,20 +188,46 @@ router.post("/", optionalAuth, upload.single("file"), async (req, res) => {
         .json({ message: "Please complete all required fields" });
     }
 
-    let fileUrl = "";
-    if (req.file) {
-      const result = await new Promise((resolve, reject) => {
-        cloudinary.uploader
-          .upload_stream(
-            { resource_type: "auto", folder: "enzert/contributions" },
-            (error, uploadResult) => {
-              if (error) reject(error);
-              else resolve(uploadResult);
-            },
-          )
-          .end(req.file.buffer);
-      });
-      fileUrl = result.secure_url;
+    const files = req.files || {};
+    const storyFile = files.file?.[0];
+    const audioFile = files.audio?.[0];
+    const coverFile = files.cover?.[0];
+    const trackFiles = files.tracks || [];
+    let trackTitles = [];
+    if (req.body.trackTitles) {
+      try {
+        const parsed = JSON.parse(req.body.trackTitles);
+        trackTitles = Array.isArray(parsed) ? parsed.map((name) => String(name).trim()) : [];
+      } catch {
+        trackTitles = [];
+      }
+    }
+
+    if (status === "pending" && submissionType === "song" && !audioFile) {
+      return res.status(400).json({ message: "Add the music file" });
+    }
+    if (status === "pending" && submissionType === "album") {
+      const complete =
+        trackTitles.length > 0 &&
+        trackTitles.length === trackFiles.length &&
+        trackTitles.every((name) => name);
+      if (!complete) {
+        return res.status(400).json({ message: "Each track needs a title and a music file" });
+      }
+    }
+
+    const fileUrl = storyFile ? await uploadToCloudinary(storyFile) : "";
+    const coverUrl = coverFile ? await uploadToCloudinary(coverFile) : "";
+    let tracks = [];
+    if (submissionType === "song" && audioFile) {
+      tracks = [{ title: String(title).trim(), audioUrl: await uploadToCloudinary(audioFile) }];
+    } else if (submissionType === "album") {
+      tracks = await Promise.all(
+        trackFiles.map(async (file, index) => ({
+          title: trackTitles[index] || "",
+          audioUrl: await uploadToCloudinary(file),
+        })),
+      );
     }
 
     const contribution = await Contribution.create({
@@ -187,6 +237,8 @@ router.post("/", optionalAuth, upload.single("file"), async (req, res) => {
       scaleQenet,
       historicalContext,
       fileUrl,
+      coverUrl,
+      tracks,
       status,
       userId: req.user?.userId,
     });
