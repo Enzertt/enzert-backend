@@ -4,7 +4,7 @@ import Contribution from "../models/Contribution.js";
 import Album from "../models/Album.js";
 import Story from "../models/Story.js";
 import cloudinary from "../config/cloudinary.js";
-import { optionalAuth, requireAdmin } from "../middleware/auth.js";
+import auth, { optionalAuth, requireAdmin } from "../middleware/auth.js";
 
 const DEFAULT_COVER = "/instruments/krarf.png";
 
@@ -12,6 +12,47 @@ const router = express.Router();
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 50 * 1024 * 1024 },
+});
+
+router.get("/mine", auth, async (req, res) => {
+  try {
+    const contributions = await Contribution.find({ userId: req.user.userId }).sort({
+      updatedAt: -1,
+    });
+    res.json(contributions);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+router.patch("/mine/:id", auth, async (req, res) => {
+  try {
+    const contribution = await Contribution.findById(req.params.id);
+    if (!contribution) {
+      return res.status(404).json({ message: "Contribution not found" });
+    }
+    if (String(contribution.userId) !== String(req.user.userId)) {
+      return res.status(403).json({ message: "You can only edit your own drafts" });
+    }
+    if (contribution.status !== "draft") {
+      return res.status(400).json({ message: "Only drafts can be edited" });
+    }
+
+    const fields = ["submissionType", "title", "artistOrigin", "scaleQenet", "historicalContext"];
+    for (const field of fields) {
+      if (req.body[field] !== undefined) contribution[field] = req.body[field];
+    }
+    if (req.body.status === "pending") {
+      if (!contribution.title || !contribution.artistOrigin || !contribution.historicalContext) {
+        return res.status(400).json({ message: "Finish the draft before submitting" });
+      }
+      contribution.status = "pending";
+    }
+    await contribution.save();
+    res.json(contribution);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
 });
 
 router.get("/", requireAdmin, async (req, res) => {
@@ -62,6 +103,7 @@ router.patch("/:id", requireAdmin, async (req, res) => {
       });
 
       contribution.status = "approved";
+      contribution.approvedAt = new Date();
       contribution.publishedId = story._id;
       contribution.publishedModel = "Story";
       await contribution.save();
@@ -94,6 +136,7 @@ router.patch("/:id", requireAdmin, async (req, res) => {
     });
 
     contribution.status = "approved";
+    contribution.approvedAt = new Date();
     contribution.publishedId = album._id;
     contribution.publishedModel = "Album";
     await contribution.save();
@@ -114,7 +157,8 @@ router.post("/", optionalAuth, upload.single("file"), async (req, res) => {
       historicalContext,
     } = req.body;
 
-    if (!submissionType || !title || !artistOrigin || !historicalContext) {
+    const status = req.body.status === "draft" ? "draft" : "pending";
+    if (!title || (status === "pending" && (!submissionType || !artistOrigin || !historicalContext))) {
       return res
         .status(400)
         .json({ message: "Please complete all required fields" });
@@ -143,6 +187,7 @@ router.post("/", optionalAuth, upload.single("file"), async (req, res) => {
       scaleQenet,
       historicalContext,
       fileUrl,
+      status,
       userId: req.user?.userId,
     });
 

@@ -14,7 +14,7 @@ const contributionSchema = new mongoose.Schema(
     },
     artistOrigin: {
       type: String,
-      required: true,
+      default: "",
       trim: true,
     },
     scaleQenet: {
@@ -24,7 +24,7 @@ const contributionSchema = new mongoose.Schema(
     },
     historicalContext: {
       type: String,
-      required: true,
+      default: "",
       trim: true,
     },
     fileUrl: {
@@ -37,8 +37,11 @@ const contributionSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ["pending", "approved", "rejected"],
+      enum: ["draft", "pending", "approved", "rejected"],
       default: "pending",
+    },
+    approvedAt: {
+      type: Date,
     },
     publishedId: {
       type: mongoose.Schema.Types.ObjectId,
